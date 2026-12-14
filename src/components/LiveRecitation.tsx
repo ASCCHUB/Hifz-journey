@@ -10,7 +10,7 @@ import { installAndroidSpeech } from "@/lib/androidSpeech";
 // Direct /recite opens this component without the old passage picker; install the native microphone adapter here.
 installAndroidSpeech();
 import { arNum, juzOf, key, pageOf, ref, sarabic, sname, words } from "@/lib/quran";
-import { align, buildExpected, summarize, type Alignment, type ExpStatus, type HeardResult, type HeardToken, type Verdict } from "@/lib/recitationAlign";
+import { align, buildExpected, recognitionHints, summarize, type Alignment, type ExpStatus, type HeardResult, type HeardToken, type Verdict } from "@/lib/recitationAlign";
 import { browserSpeechAvailable, checkLocalAsr, createSession, DEFAULT_ASR_URL, getAsrUrl, playPcm, setAsrUrl, type AsrHealth, type AsrSession, type EngineKind, type FinalSegment } from "@/lib/quranAsr";
 import { assessAyahs, saveRecitation } from "@/lib/recitationResults";
 import { locate } from "@/lib/quranLocate";
@@ -76,7 +76,7 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
     const ayahEnd = (i: number) => { let e = i; while (e + 1 < exp.length && exp[e + 1].w !== 0) e++; return e; };
     runs.forEach((run, ri) => {
       const end = runs[ri + 1]?.fromSeg | Infinity;
-      const a = align(exp, tokens.filter((t) => t.seg >= run.fromSeg && t.seg < end), run.anchor);
+      const a = align(exp, tokens.filter((t) => t.seg >= run.fromSeg && t.seg < end), run.anchor, { gapTolerant: engine === "browser" });
       const offset = out.heard.length;
       a.exp.forEach((s, e) => { if (s !== "pending") { out.exp[e] = s; out.heardFor[e] = a.heardFor[e] === null ? null : offset + a.heardFor[e]!; } });
       out.heard.push(...a.heard); out.runOf.push(...a.heard.map(() => ri));
@@ -93,7 +93,7 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
       out.ranges = merged;
     }
     return out;
-  }, [exp, tokens, runs, auto]);
+  }, [exp, tokens, runs, auto, engine]);
 
   // ---- auto mode: find the recited place in the whole Quran, and find it again if the reciter moves elsewhere
   const lastLocate = useRef("");
@@ -147,7 +147,7 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
       },
       onLevel: setLevel,
       onQueue: (pending, failed) => setQueue({ pending, failed }),
-    }, { keepAudio });
+    }, { keepAudio, hints: engine === "browser" && !auto ? recognitionHints(exp) : undefined });
     try {
       await s.start();
       session.current = s; startedAt.current = Date.now(); setStatus("listening");

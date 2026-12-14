@@ -309,6 +309,8 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingWebPermission;
     private boolean wantSpeech = false;
     private String speechLang = "ar-SA";
+    // Expected Quran words for the passage being recited; given to the recognizer as biasing hints (Android 13+).
+    private final ArrayList<String> speechHints = new ArrayList<>();
 
     private boolean hasMic() {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
@@ -366,6 +368,11 @@ public class MainActivity extends Activity {
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L);
         intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        // Bias the phone's general Arabic recognizer toward the passage's words. Speech services that do
+        // not support biasing ignore this extra; Android 12 and older do not have it at all.
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !speechHints.isEmpty()) {
+            intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(speechHints));
+        }
         try {
             recognizer.startListening(intent);
         } catch (RuntimeException e) {
@@ -449,6 +456,20 @@ public class MainActivity extends Activity {
                 if (!hasMic()) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_REQUEST);
                 else beginListening();
             });
+        }
+
+        /** Expected words for the next recognition session, as a JSON array of strings (at most 200 kept). */
+        @JavascriptInterface
+        public void setHints(String json) {
+            ArrayList<String> next = new ArrayList<>();
+            try {
+                org.json.JSONArray list = new org.json.JSONArray(json == null ? "[]" : json);
+                for (int i = 0; i < list.length() && next.size() < 200; i++) {
+                    String w = list.optString(i, "").trim();
+                    if (!w.isEmpty() && w.length() <= 40) next.add(w);
+                }
+            } catch (org.json.JSONException ignored) { /* no hints */ }
+            runOnUiThread(() -> { speechHints.clear(); speechHints.addAll(next); });
         }
 
         @JavascriptInterface

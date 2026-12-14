@@ -68,7 +68,15 @@ const BLOCK = 40;
 type CachedBlock = { expected: ExpWord[]; exp: [number, ExpStatus, number | null][]; heard: [number, HeardStatus, number | undefined, number | undefined][]; cursor: number };
 const blockCache = new Map<string, CachedBlock>();
 
-export function align(expected: ExpWord[], tokens: HeardToken[], anchor = 0): Alignment {
+export type AlignOptions = {
+  /** Generic (not Quran-trained) recognizers restart between utterances and drop a word or two at each
+   *  restart. With this on, a short gap of at most GAP_WORDS skipped words that falls exactly between two
+   *  recognizer segments is reported as "uncertain" (a recognition gap), not as a skipped word. */
+  gapTolerant?: boolean;
+};
+const GAP_WORDS = 2;
+
+export function align(expected: ExpWord[], tokens: HeardToken[], anchor = 0, opts: AlignOptions = {}): Alignment {
   const exp: ExpStatus[] = expected.map(() => "pending");
   const heardFor: (number | null)[] = expected.map(() => null);
   const toks: Tok[] = tokens.map((t) => { const k = normKey(t.raw); return { ...t, k, sk: skeleton(k) }; });
@@ -109,9 +117,39 @@ export function align(expected: ExpWord[], tokens: HeardToken[], anchor = 0): Al
     for (let e = to; e >= Math.max(0, lastExp - 40); e--) if (wordScore(h.k, sk, expected[e]) >= 1) { h.status = "repeat"; h.exp = e; return; }
     h.status = h.confidence !== undefined && h.confidence < LOW_CONFIDENCE ? "uncertain" : "extra";
   });
+  if (opts.gapTolerant) softenSegmentGaps(exp, heardFor, heard);
   const tail = heard.slice(-6);
   const lost = tail.length >= 6 && tail.every((h) => h.status === "extra" || h.status === "incorrect" || h.status === "uncertain");
   return { exp, heardFor, heard, cursor, lost };
+}
+
+/** Runs of at most GAP_WORDS "missing" words whose neighbours were heard in two different recognizer
+ *  segments become "uncertain": the words were most likely said while the recognizer was restarting. */
+function softenSegmentGaps(exp: ExpStatus[], heardFor: (number | null)[], heard: HeardResult[]) {
+  for (let e = 0; e < exp.length; e++) {
+    if (exp[e] !== "missing") continue;
+    let end = e; while (end + 1 < exp.length && exp[end + 1] === "missing") end++;
+    const before = e > 0 ? heardFor[e - 1] : null, after = end + 1 < exp.length ? heardFor[end + 1] : null;
+    const segBefore = before !== null ? heard[before]?.seg : undefined, segAfter = after !== null ? heard[after]?.seg : undefined;
+    if (end - e + 1 <= GAP_WORDS && segBefore !== undefined && segAfter !== undefined && segBefore !== segAfter) {
+      for (let x = e; x <= end; x++) exp[x] = "uncertain";
+    }
+    e = end;
+  }
+}
+
+/** Quran word without harakat or Quranic marks, in standard spelling: a hint a generic recognizer can use. */
+export function plainWord(w: string): string {
+  return w
+    .replace(/ٰ/g, "ا").replace(/ٱ/g, "ا").replace(/ۧ/g, "ي")
+    .replace(/[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u0640]/g, "")
+    .trim();
+}
+/** Distinct plain words of a passage, in order, for biasing a generic recognizer toward the expected text. */
+export function recognitionHints(expected: ExpWord[], max = 150): string[] {
+  const out: string[] = []; const seen = new Set<string>();
+  for (const e of expected) { const w = plainWord(e.txt); if (w && !seen.has(w)) { seen.add(w); out.push(w); if (out.length >= max) break; } }
+  return out;
 }
 
 function alignBlock(expected: ExpWord[], toks: Tok[], offset: number, anchor: number, exp: ExpStatus[], heardFor: (number | null)[], heard: HeardResult[]): number {

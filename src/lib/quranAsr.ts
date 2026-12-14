@@ -231,6 +231,8 @@ type Alt = { transcript: string; confidence?: number };
 type Res = { isFinal: boolean; 0: Alt };
 type Rec = {
   lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void;
+  /** Expected words; the Android bridge passes them to the phone's recognizer as biasing hints (Android 13+). */
+  hints?: string[];
   onresult: ((e: { resultIndex: number; results: ArrayLike<Res> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
 };
@@ -242,7 +244,7 @@ class BrowserSpeechSession implements AsrSession {
   private stopDone: (() => void) | null = null;
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
   private nextId = 0;
-  constructor(private cb: AsrCallbacks) {}
+  constructor(private cb: AsrCallbacks, private hints: string[] = []) {}
 
   async start() {
     try {
@@ -256,6 +258,7 @@ class BrowserSpeechSession implements AsrSession {
     if (!Engine) { this.cb.onError("unsupported", "This browser has no speech recognition. Use Chrome or Edge, or start the local Quran speech server."); return; }
     const r = new Engine(); const ids = new Map<number, number>();
     r.lang = "ar-SA"; r.continuous = true; r.interimResults = true;
+    if (this.hints.length) r.hints = this.hints;
     r.onresult = (e) => {
       let draft = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -299,8 +302,8 @@ class BrowserSpeechSession implements AsrSession {
   audioFor() { return undefined; }
 }
 
-export function createSession(kind: EngineKind, cb: AsrCallbacks, opts: { keepAudio: boolean; url?: string }): AsrSession {
-  return kind === "local" ? new LocalModelSession(opts.url || getAsrUrl(), cb, opts.keepAudio) : new BrowserSpeechSession(cb);
+export function createSession(kind: EngineKind, cb: AsrCallbacks, opts: { keepAudio: boolean; url?: string; hints?: string[] }): AsrSession {
+  return kind === "local" ? new LocalModelSession(opts.url || getAsrUrl(), cb, opts.keepAudio) : new BrowserSpeechSession(cb, opts.hints);
 }
 
 /** Play back a kept PCM16 segment (memory only). */
