@@ -6,6 +6,7 @@ import AyahSheet from "@/components/AyahSheet";
 import AyahQuickSheet from "@/components/AyahQuickSheet";
 import { LONG_PRESS_MS, LongPress, quickAccess } from "@/lib/ayahQuick";
 import { useAudio } from "@/components/Audio";
+import { useDockSpace } from "@/lib/useDockSpace";
 import Practice from "@/components/Practice";
 import SearchDialog from "@/components/SearchDialog";
 import LocationNavigator from "@/components/LocationNavigator";
@@ -262,7 +263,13 @@ function MushafView({ reciteLanding = false }: { reciteLanding?: boolean }) {
     if (!recall || saved !== null || !cur) return;
     const id = window.setTimeout(() => keepAboveDock(document.getElementById(`list-ayah-${cur[0]}-${cur[1]}`) || document.getElementById(`ayah-${cur[0]}-${cur[1]}`), document.querySelector(".mushaf-recall-dock")), 80);
     return () => clearTimeout(id);
-  }, [recall, saved, rIdx, learnView.view]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recall, saved, rIdx, learnView.view, recallExtras]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Scroll room under whichever bottom dock is on screen, so the last lines of the page can be scrolled above it.
+  const bottomDock = reciteLanding || readerFocus ? null
+    : recall ? (saved === null ? ".mushaf-recall-dock" : null)
+    : mode === "learn" ? ".mushaf-lesson-panel"
+    : mode === "read" ? ".mushaf-reading-dock" : null;
+  useDockSpace(bottomDock, `${pg}|${learnView.view}|${lesson.running}|${readDockOpen}|${recallExtras}`);
   const shown = (f: { s: number; a: number; w: number }) => { const k = key(f.s, f.a); return !!checked[k] || saved !== null || f.w < (hints[k] || 0); };
   const weakAyahs = saved !== null ? ayahs.filter((x) => { const r = ratings[key(x[0], x[1])]; return r === "bad" || r === "hes" || (r === "ok" && help[key(x[0], x[1])]); }) : [];
   const setMode = (m: Mode) => { if (audio.cur) audio.stop(); go(pg, false, m); window.dispatchEvent(new CustomEvent("hifz-mushaf-mode", { detail: m })); };

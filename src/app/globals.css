@@ -616,3 +616,21 @@ html.guided-mushaf-lesson .mushaf-lesson-panel.mushaf-lesson-compact[data-compac
   .mpage.mushaf-printed-page .mline,
   .mpage.mushaf-printed-page .mline.c { gap: .16em; line-height: 2.13; }
 }
+
+/* Scroll room under fixed bottom docks (Recall controls, lesson panel, reading controls).
+   useDockSpace() sets --dock-space to the strip of screen the dock covers, so the last lines of a
+   Mushaf page can always be scrolled above the dock on every screen size. Window-scrolling layouts
+   get the room under <main>; the phone guided lesson scrolls inside the page shell, so it gets the
+   room inside that shell instead. */
+html.has-dock-space:not(.guided-mushaf-lesson):not(.reader-focus) main {
+  padding-bottom: calc(var(--dock-space, 0px) + 1.25rem + env(safe-area-inset-bottom)) !important;
+}
+@media (max-width: 820px), (max-height: 480px) and (max-width: 1000px) {
+  html.guided-mushaf-lesson.has-dock-space .mushaf-page-shell {
+    padding-bottom: calc(var(--dock-space, 0px) + .75rem);
+    scroll-padding-bottom: calc(var(--dock-space, 0px) + .75rem);
+  }
+}
+html.has-dock-space:not(.guided-mushaf-lesson):not(.reader-focus) {
+  scroll-padding-bottom: calc(var(--dock-space, 0px) + .75rem);
+}

@@ -78,6 +78,8 @@ jobs:
         run: node --test scripts/test-dashboard-revision-recite.mjs
       - name: "Test: pinned study docks, outside tap and icons"
         run: node --test scripts/test-pinned-docks-and-icons.mjs
+      - name: "Test: scroll room under the bottom docks"
+        run: node --test scripts/test-dock-space.mjs
       - name: "Test: compact guided learning and Recite feedback"
         run: node --test scripts/test-compact-guided-learning.mjs
       - name: "Test: printed Mushaf page and canonical line integrity"
