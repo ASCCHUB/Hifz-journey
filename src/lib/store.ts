@@ -61,7 +61,7 @@ export type MindMapStatus = "new" | "learning" | "revision" | "remembered" | "st
 export type MindMapRec = { status: MindMapStatus; due: number; last: number; reps: number; intervalDays: number; quizAttempts: number; quizCorrect: number; stage?: number; selectedAyah?: number; completedStages?: number[]; assessmentSuccesses?: number; assessmentDays?: number[] };
 export type RecMistake = { s: number; a: number; w: number; type: "incorrect" | "missing" | "uncertain"; heard?: string; verdict?: "confirmed" | "dismissed" };
 export type RecSession = {
-  t: number; title: string; engine: "local" | "browser"; secs: number;
+  t: number; title: string; engine: "local" | "device" | "browser"; secs: number;
   range: [number, number, number, number]; // start surah, ayah, end surah, ayah
   sum: { reached: number; correct: number; incorrect: number; missing: number; uncertain: number; extra: number; repeats: number; confirmed: number; review: number; accuracy: number | null };
   ayahs: Record<string, "clean" | "suspected" | "confirmed" | "uncertain" | "partial">;

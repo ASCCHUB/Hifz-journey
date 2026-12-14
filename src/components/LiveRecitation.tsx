@@ -6,11 +6,12 @@ import { useAudio } from "@/components/Audio";
 import MiniMushafPage from "@/components/MiniMushafPage";
 import ControlIcon from "@/components/ControlIcon";
 import { installAndroidSpeech } from "@/lib/androidSpeech";
+import { DEVICE_MODEL_MB, deviceModelDownloaded, deviceModelSupported, forgetDeviceModel, loadDeviceModel } from "@/lib/deviceQuranModel";
 
 // Direct /recite opens this component without the old passage picker; install the native microphone adapter here.
 installAndroidSpeech();
 import { arNum, juzOf, key, pageOf, ref, sarabic, sname, words } from "@/lib/quran";
-import { align, buildExpected, summarize, type Alignment, type ExpStatus, type HeardResult, type HeardToken, type Verdict } from "@/lib/recitationAlign";
+import { align, buildExpected, recognitionHints, summarize, type Alignment, type ExpStatus, type HeardResult, type HeardToken, type Verdict } from "@/lib/recitationAlign";
 import { browserSpeechAvailable, checkLocalAsr, createSession, DEFAULT_ASR_URL, getAsrUrl, playPcm, setAsrUrl, type AsrHealth, type AsrSession, type EngineKind, type FinalSegment } from "@/lib/quranAsr";
 import { assessAyahs, saveRecitation } from "@/lib/recitationResults";
 import { locate } from "@/lib/quranLocate";
@@ -58,12 +59,17 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
   const before = useRef(0);
   const currentNode = useRef<HTMLSpanElement>(null);
   const browserOk = useMemo(() => browserSpeechAvailable(), []);
+  const [deviceOk, setDeviceOk] = useState(false);
+  const [deviceReady, setDeviceReady] = useState(false);
+  const [modelPercent, setModelPercent] = useState<number | null>(null); // set while the on-device model downloads or opens
+  useEffect(() => { const ok = deviceModelSupported(); setDeviceOk(ok); setDeviceReady(ok && deviceModelDownloaded()); }, []);
 
   const probe = useCallback(async () => {
     setHealth(undefined);
     const h = await checkLocalAsr();
     setHealth(h);
-    setEngine((e) => (h ? "local" : browserOk ? "browser" : e));
+    const downloaded = deviceModelSupported() && deviceModelDownloaded();
+    setEngine((e) => (h ? "local" : downloaded ? "device" : browserOk ? "browser" : e));
   }, [browserOk]);
   useEffect(() => { setUrlDraft(getAsrUrl()); void probe(); }, [probe]);
 
@@ -76,7 +82,7 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
     const ayahEnd = (i: number) => { let e = i; while (e + 1 < exp.length && exp[e + 1].w !== 0) e++; return e; };
     runs.forEach((run, ri) => {
       const end = runs[ri + 1]?.fromSeg | Infinity;
-      const a = align(exp, tokens.filter((t) => t.seg >= run.fromSeg && t.seg < end), run.anchor);
+      const a = align(exp, tokens.filter((t) => t.seg >= run.fromSeg && t.seg < end), run.anchor, { gapTolerant: engine === "browser" });
       const offset = out.heard.length;
       a.exp.forEach((s, e) => { if (s !== "pending") { out.exp[e] = s; out.heardFor[e] = a.heardFor[e] === null ? null : offset + a.heardFor[e]!; } });
       out.heard.push(...a.heard); out.runOf.push(...a.heard.map(() => ri));
@@ -93,7 +99,7 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
       out.ranges = merged;
     }
     return out;
-  }, [exp, tokens, runs, auto]);
+  }, [exp, tokens, runs, auto, engine]);
 
   // ---- auto mode: find the recited place in the whole Quran, and find it again if the reciter moves elsewhere
   const lastLocate = useRef("");
@@ -132,7 +138,14 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
   // ---- engine control
   const start = async () => {
     if (auto) setHidden(true); // memory test: text hides immediately after Recite is pressed
-    setError(""); setStatus("starting");
+    setError("");
+    if (engine === "device") {
+      setModelPercent(0);
+      try { await loadDeviceModel((p) => setModelPercent(Math.round(p.percent))); setDeviceReady(true); }
+      catch { setModelPercent(null); setError("The Quran model could not be downloaded. Check your internet connection and try again, or choose browser / phone speech recognition in settings."); return; }
+      setModelPercent(null);
+    }
+    setStatus("starting");
     const base = segIdBase.current;
     const s = createSession(engine, {
       onPartial: setPartial,
@@ -147,7 +160,7 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
       },
       onLevel: setLevel,
       onQueue: (pending, failed) => setQueue({ pending, failed }),
-    }, { keepAudio });
+    }, { keepAudio, hints: engine === "browser" && !auto ? recognitionHints(exp) : undefined });
     try {
       await s.start();
       session.current = s; startedAt.current = Date.now(); setStatus("listening");
@@ -247,16 +260,24 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
         <span><b>Quran model on your speech server</b> {health === undefined ? <span className="text-muted">· checking…</span> : health ? <span className="text-strong">· connected</span> : <span className="text-weak">· not running</span>}<br />
           <span className="text-muted">tarteel-ai/whisper-base-ar-quran (Apache-2.0), trained on Quran recitation. Audio goes only to the server at <code dir="ltr">{getAsrUrl()}</code>; it is processed in memory and not saved.</span></span>
       </label>
+      <label className={`flex items-start gap-2 rounded-xl border p-3 ${engine === "device" ? "border-accent bg-accent-soft/50" : "border-line"}`}>
+        <input type="radio" name="engine" className="mt-1" checked={engine === "device"} disabled={!deviceOk || status !== "idle"} onChange={() => setEngine("device")} />
+        <span><b>Quran model on this device</b> {!deviceOk ? <span className="text-weak">· not available here</span> : deviceReady ? <span className="text-strong">· downloaded</span> : <span className="text-muted">· free, {DEVICE_MODEL_MB} MB once</span>}<br />
+          <span className="text-muted">The same Quran-trained model, run on this phone or computer. Downloaded once (best on Wi-Fi), then it works offline and your audio never leaves the device. Slower on older phones.</span>
+          {deviceReady && status === "idle" && <button className="ml-1 underline text-muted" onClick={(e) => { e.preventDefault(); void forgetDeviceModel().then(() => { setDeviceReady(false); if (engine === "device") setEngine(health ? "local" : browserOk ? "browser" : "device"); }); }}>Remove download</button>}</span>
+      </label>
       <label className={`flex items-start gap-2 rounded-xl border p-3 ${engine === "browser" ? "border-accent bg-accent-soft/50" : "border-line"}`}>
         <input type="radio" name="engine" className="mt-1" checked={engine === "browser"} disabled={!browserOk || status !== "idle"} onChange={() => setEngine("browser")} />
         <span><b>Browser / phone speech recognition</b> {browserOk ? "" : <span className="text-weak">· not available here</span>}<br />
           <span className="text-muted">Generic Arabic, not trained on Quran recitation, so it mishears more. Your browser or phone provider (e.g. Google) processes the audio.</span></span>
       </label>
-      {!health && health !== undefined && <p className="rounded-xl bg-revise/10 p-3 text-revise">Start the server on this computer: <code dir="ltr">powershell -ExecutionPolicy Bypass -File speech-server\start.ps1</code>, then <button className="underline" onClick={() => void probe()}>check again</button>.</p>}
+      {!health && health !== undefined && (deviceOk
+        ? <details className="text-muted"><summary className="cursor-pointer">Use a speech server on a computer instead</summary><p className="mt-2">Start it on that computer: <code dir="ltr">powershell -ExecutionPolicy Bypass -File speech-server\start.ps1</code>, then <button className="underline" onClick={() => void probe()}>check again</button>.</p></details>
+        : <p className="rounded-xl bg-revise/10 p-3 text-revise">Start the server on this computer: <code dir="ltr">powershell -ExecutionPolicy Bypass -File speech-server\start.ps1</code>, then <button className="underline" onClick={() => void probe()}>check again</button>.</p>)}
       <details><summary className="cursor-pointer text-muted">Server address</summary>
         <div className="mt-2 flex gap-2"><input className="field flex-1" dir="ltr" value={urlDraft} onChange={(e) => setUrlDraft(e.target.value)} />
           <button className="btn btn-sm" onClick={() => { setAsrUrl(urlDraft.trim() || DEFAULT_ASR_URL); void probe(); }}>Save</button></div></details>
-      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={keepAudio} disabled={status !== "idle" || engine !== "local"} onChange={(e) => setKeepAudio(e.target.checked)} />
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={keepAudio} disabled={status !== "idle" || engine === "browser"} onChange={(e) => setKeepAudio(e.target.checked)} />
         <span>Keep my audio until I leave this screen, so I can replay what was heard for a word. <span className="text-muted">Held in memory only, never saved or uploaded anywhere else.</span></span></label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} /> Hide the text I have not recited yet (memory test)</label>
       <p className="text-xs text-muted">This checks which words were recognized, not Tajweed, harakat or pronunciation. Flagged words can be recognition errors. A qualified teacher remains the authority on your recitation.</p>
@@ -330,8 +351,8 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
         <span className="pill" title="Matched ÷ (matched + possibly incorrect + possibly skipped), uncertain words excluded">{summary.accuracy === null ? "–" : `${summary.accuracy}%`}</span>
         <span className="pill !bg-transparent border border-line !text-ink tabular-nums"><span className={`mr-1 inline-block h-2 w-2 rounded-full ${listening ? "bg-weak animate-pulse" : "bg-muted"}`} />{mmss(elapsed)}</span>
         {listening && <span className="h-2 w-16 overflow-hidden rounded-full bg-line" aria-label="Microphone level"><span className="block h-full bg-strong transition-[width]" style={{ width: `${Math.min(100, level * 900)}%` }} /></span>}
-        {engine === "local" && queue.pending > 0 && <span className="text-xs text-muted">recognizing…</span>}
-        {latency !== null && <span className="ml-auto text-xs text-muted">{engine === "local" ? `model ${latency} ms` : ""}</span>}
+        {engine !== "browser" && queue.pending > 0 && <span className="text-xs text-muted">recognizing…</span>}
+        {latency !== null && <span className="ml-auto text-xs text-muted">{engine !== "browser" ? `model ${latency} ms` : ""}</span>}
       </div>
       <div className="flex items-center justify-between gap-2">
         <button className="btn btn-sm" onClick={() => setHidden((v) => !v)} aria-label={hidden ? "Show Quran text" : "Hide Quran text"} aria-pressed={!hidden} title="Eye: show or hide Quran text"><ControlIcon name={hidden ? "eye" : "eye-off"} /> {hidden ? "Show" : "Hide"}</button>
@@ -340,7 +361,7 @@ export default function LiveRecitation({ items, title, onClose, auto = false }: 
           <button className="btn btn-sm" disabled={status === "idle"} onClick={() => restartAt(cursor)} title="Recite the current ayah again">Retry ayah</button>
           <button className="btn btn-sm" disabled={status === "idle"} onClick={() => ayahStep(1)} aria-label="Next ayah">Next ›</button>
         </div>}
-        {status === "idle" && <button className="btn-primary" disabled={(engine === "local" && !health) || (engine === "browser" && !browserOk)} onClick={() => void start()}><ControlIcon name="mic" /> Recite</button>}
+        {status === "idle" && <button className="btn-primary" disabled={(engine === "local" && !health) || (engine === "browser" && !browserOk) || (engine === "device" && (!deviceOk || modelPercent !== null))} onClick={() => void start()}>{modelPercent !== null ? deviceReady ? "Opening model…" : `Downloading ${modelPercent}%` : engine === "device" && !deviceReady ? `Download ${DEVICE_MODEL_MB} MB & recite` : <><ControlIcon name="mic" /> Recite</>}</button>}
         {status === "starting" && <button className="btn-primary" disabled>Starting…</button>}
         {listening && <button className="btn-primary" onClick={pause}>❚❚ Pause</button>}
         {status === "paused" && <button className="btn-primary" onClick={() => void resume()}>● Resume</button>}

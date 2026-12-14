@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkLocalAsr, browserSpeechAvailable, createSession, type AsrErrorCode, type AsrSession, type EngineKind, type FinalSegment } from "@/lib/quranAsr";
-import { feedbackIsVisible, feedbackLabel, recognitionEngineLabel, reviewMushafRecitation, type MushafMode, type MushafReview } from "@/lib/mushafRecitation";
+import { feedbackIsVisible, feedbackLabel, mushafHints, recognitionEngineLabel, reviewMushafRecitation, type MushafMode, type MushafReview } from "@/lib/mushafRecitation";
 import { installAndroidSpeech } from "@/lib/androidSpeech";
+import { DEVICE_MODEL_MB, deviceModelDownloaded, deviceModelSupported, loadDeviceModel } from "@/lib/deviceQuranModel";
 import { ref } from "@/lib/quran";
 
 installAndroidSpeech();
@@ -20,7 +21,10 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
   const [open, setOpen] = useState(false);
   const [engine, setEngine] = useState<EngineKind>("local");
   const [hasLocal, setHasLocal] = useState<boolean | null>(null);
-  const [status, setStatus] = useState<"idle" | "starting" | "recording" | "processing" | "review">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "starting" | "recording" | "processing" | "review">("idle");
+  const [deviceOk, setDeviceOk] = useState(false);
+  const [deviceReady, setDeviceReady] = useState(false);
+  const [modelPercent, setModelPercent] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [segments, setSegments] = useState<FinalSegment[]>([]);
   const [review, setReview] = useState<MushafReview | null>(null);
@@ -37,10 +41,12 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
 
   useEffect(() => {
     alive.current = true;
+    const onDevice = deviceModelSupported(), downloaded = onDevice && deviceModelDownloaded();
+    setDeviceOk(onDevice); setDeviceReady(downloaded);
     void checkLocalAsr().then((h) => {
       if (!alive.current) return;
       setHasLocal(!!h);
-      setEngine(h ? "local" : "browser");
+      setEngine(h ? "local" : downloaded ? "device" : "browser");
     });
     return () => {
       alive.current = false;
@@ -55,18 +61,30 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
     return () => window.clearInterval(timer);
   }, [status]);
 
+  const canRecite = !!hasLocal || deviceOk || browserSpeechAvailable();
   const start = async () => {
     if (hasLocal === null) return;
-    if (!hasLocal && !browserSpeechAvailable()) { setOpen(true); setError("Speech recognition is unavailable on this device."); return; }
+    if (!canRecite) { setOpen(true); setError("Speech recognition is unavailable on this device."); return; }
     const runId = ++generation.current;
-    setOpen(true); setError(""); setReview(null); setVerdicts({}); setSegments([]); finalSegments.current = []; setElapsed(0); elapsedRef.current = 0; setStatus("starting");
+    setOpen(true); setError(""); setReview(null); setVerdicts({}); setSegments([]); finalSegments.current = []; setElapsed(0); elapsedRef.current = 0;
+    if (engine === "device") {
+      setModelPercent(0); setStatus("loading");
+      try { await loadDeviceModel((p) => { if (alive.current) setModelPercent(Math.round(p.percent)); }); }
+      catch {
+        if (alive.current && generation.current === runId) { setError("The Quran model could not be downloaded. Check your internet connection and try again, or use the phone's speech recognition."); setStatus("idle"); }
+        return;
+      }
+      if (!alive.current || generation.current !== runId) return;
+      setDeviceReady(true);
+    }
+    setStatus("starting");
     let parts: FinalSegment[] = [];
     const s = createSession(engine, {
       onPartial: () => { /* no interim transcript is shown on the Mushaf */ },
       onFinal: (segment) => { if (generation.current !== runId) return; parts = [...parts.filter((x) => x.id !== segment.id), segment]; finalSegments.current = parts; if (alive.current) setSegments(parts); },
-      onError: (code) => { if (alive.current && generation.current === runId) { setError(errorText[code]); const failed = session.current; session.current = null; void failed?.stop(); setStatus((x) => x === "starting" || x === "recording" ? "idle" : x); } },
+      onError: (code, message) => { if (alive.current && generation.current === runId) { setError(code === "network" && engine === "device" ? message : errorText[code]); const failed = session.current; session.current = null; void failed?.stop(); setStatus((x) => x === "starting" || x === "recording" ? "idle" : x); } },
       onLevel: () => {},
-    }, { keepAudio: false });
+    }, { keepAudio: false, hints: engine === "browser" ? mushafHints(items) : undefined });
     session.current = s;
     try {
       await s.start();
@@ -79,6 +97,7 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
   };
 
   const stop = async (cancel = false) => {
+    if (cancel && status === "loading") { generation.current++; setStatus("idle"); return; } // the download carries on quietly for next time
     if (status !== "recording" && status !== "starting" && status !== "idle") return;
     if (cancel && status === "starting") {
       generation.current++;
@@ -94,7 +113,7 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
     if (cancel) { setSegments([]); setReview(null); setStatus("idle"); setElapsed(0); elapsedRef.current = 0; return; }
     if (startAt.current) { elapsedRef.current += Math.floor((Date.now() - startAt.current) / 1000); startAt.current = 0; }
     setElapsed(elapsedRef.current);
-    const result = reviewMushafRecitation(items, finalSegments.current);
+    const result = reviewMushafRecitation(items, finalSegments.current, engine);
     setReview(result); setStatus("review"); onHelp?.(); // advisory feedback is available; Recall/Revise records it as help
   };
 
@@ -105,7 +124,7 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
   return <section className="mushaf-recitation" aria-label="Recite on this Mushaf page">
     <div className="mushaf-recitation-launch">
       <div className="min-w-0 flex-1"><b>{directStart ? "Recite the Quran" : `Recite on page ${page}`}</b><div className="text-xs text-muted">The Mushaf stays in place. Feedback appears after you stop.</div></div>
-      <button className={`mushaf-mic-button ${directStart ? "mushaf-mic-primary" : ""}`} disabled={directStart && (hasLocal === null || (!hasLocal && !browserSpeechAvailable()) || status === "starting" || status === "processing")} aria-label={directStart ? status === "recording" ? `Stop recording, ${clock(elapsed)}` : `Start reciting on page ${page}` : open ? "Close recitation controls" : `Start reciting on page ${page}`} aria-expanded={directStart ? undefined : open} onClick={() => {
+      <button className={`mushaf-mic-button ${directStart ? "mushaf-mic-primary" : ""}`} disabled={directStart && (hasLocal === null || !canRecite || status === "loading" || status === "starting" || status === "processing")} aria-label={directStart ? status === "recording" ? `Stop recording, ${clock(elapsed)}` : `Start reciting on page ${page}` : open ? "Close recitation controls" : `Start reciting on page ${page}`} aria-expanded={directStart ? undefined : open} onClick={() => {
         if (directStart) {
           if (status === "recording") void stop(false);
           else if (status === "idle" || status === "review") void start();
@@ -118,10 +137,27 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
       {mode === "recall" && <p className="text-sm text-muted">Microphone use counts as help for the current Recall Ayah. Recognized words are hidden here so concealed Quran text stays concealed.</p>}
       {mode === "revise" && <p className="text-sm text-muted">This is advisory only. Using the microphone counts as help in the current revision step; it does not replace your rating.</p>}
       {(status === "idle" || status === "review") && <>
-        <p className="text-sm text-muted">{hasLocal ? "Audio is sent in short chunks to the local Quran speech model on this computer, processed in memory, and not saved." : "Audio is handled by your browser or phone speech provider, which may send it to its service. The app does not save it. A desktop localhost model is not assumed to be available on Android."}</p>
-        <button className="btn-primary min-h-[52px] w-full text-base" onClick={() => void start()} disabled={hasLocal === null || (!hasLocal && !browserSpeechAvailable())}>🎙 Start recording</button>
-        {!hasLocal && hasLocal !== null && !browserSpeechAvailable() && <p role="alert" className="text-sm text-weak">{error || "Speech recognition is unavailable. You can continue reading without it."}</p>}
+        {!hasLocal && hasLocal !== null && deviceOk && <fieldset className="recite-engine-choice" disabled={status !== "idle" && status !== "review"}>
+          <legend className="sr-only">How your recitation is checked</legend>
+          <label className={`recite-engine-option ${engine === "device" ? "is-on" : ""}`}>
+            <input type="radio" name={`engine-${page}`} checked={engine === "device"} onChange={() => setEngine("device")} />
+            <span><b>Quran model on this phone</b> <span className="pill">Most accurate</span><br />
+              <span className="text-xs text-muted">{deviceReady ? "Downloaded · works offline · your audio stays on this phone" : `Free · one-time ${DEVICE_MODEL_MB} MB download, best on Wi-Fi · then works offline`}</span></span>
+          </label>
+          {browserSpeechAvailable() && <label className={`recite-engine-option ${engine === "browser" ? "is-on" : ""}`}>
+            <input type="radio" name={`engine-${page}`} checked={engine === "browser"} onChange={() => setEngine("browser")} />
+            <span><b>Phone speech recognition</b><br /><span className="text-xs text-muted">No download · general Arabic, so it mishears Quran words more often</span></span>
+          </label>}
+        </fieldset>}
+        <p className="text-sm text-muted">{hasLocal ? "Audio is sent in short chunks to the local Quran speech model on this computer, processed in memory, and not saved." : engine === "device" ? "Your recitation is checked on this phone by a Quran-trained model. Audio is not sent anywhere and is not saved." : "Audio is handled by your browser or phone speech provider, which may send it to its service. The app does not save it."}</p>
+        <button className="btn-primary min-h-[52px] w-full text-base" onClick={() => void start()} disabled={hasLocal === null || !canRecite}>{engine === "device" && !deviceReady ? `⬇ Download (${DEVICE_MODEL_MB} MB) and start` : "🎙 Start recording"}</button>
+        {!canRecite && hasLocal !== null && <p role="alert" className="text-sm text-weak">{error || "Speech recognition is unavailable. You can continue reading without it."}</p>}
       </>}
+      {status === "loading" && <div className="flex flex-col gap-2" aria-live="polite">
+        <div className="flex items-center justify-between gap-2"><p className="font-semibold">{deviceReady ? "Opening the Quran model…" : `Downloading the Quran model… ${modelPercent}%`}</p><button className="btn" onClick={() => void stop(true)}>Cancel</button></div>
+        <div className="recite-model-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={modelPercent} aria-label="Quran model download"><span style={{ width: `${deviceReady ? 100 : modelPercent}%` }} /></div>
+        {!deviceReady && <p className="text-xs text-muted">This happens once. After that, checking works without internet.</p>}
+      </div>}
       {status === "starting" && <div className="flex items-center justify-between gap-2"><p className="font-semibold" aria-live="assertive">Requesting microphone permission…</p><button className="btn" onClick={() => void stop(true)}>Cancel</button></div>}
       {status === "recording" && <div className="flex flex-wrap items-center gap-2">
         <span className="pill !bg-weak/15 !text-weak"><span aria-hidden="true" className="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-weak" />Recording · {clock(elapsed)}</span>
@@ -148,7 +184,7 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
         <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted">Matches {review.summary.correct} · possible mismatches {review.summary.incorrect + review.summary.missing} · unmatched {review.summary.extra} · unclear {review.summary.uncertain}</span><button className="btn btn-sm ml-auto" onClick={() => { setReview(null); setSegments([]); finalSegments.current = []; setVerdicts({}); setElapsed(0); elapsedRef.current = 0; setStatus("idle"); }}>Done</button></div>
       </div>}
     </div>}
-    <span className="sr-only" aria-live="polite">{status === "recording" ? `Recording ${clock(elapsed)}` : status === "processing" ? "Processing recording" : status === "review" ? "Post-recording feedback ready" : ""}</span>
+    <span className="sr-only" aria-live="polite">{status === "recording" ? `Recording ${clock(elapsed)}` : status === "loading" ? "Preparing the Quran model" : status === "processing" ? "Processing recording" : status === "review" ? "Post-recording feedback ready" : ""}</span>
     <FeedbackBridge statuses={status === "review" && feedbackVisible ? expected : null} onStatus={statusFor} />
   </section>;
 }

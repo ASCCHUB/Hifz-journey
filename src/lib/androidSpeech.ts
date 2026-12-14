@@ -1,7 +1,7 @@
 // In the Android app the page runs in a WebView, which has no working Web Speech API.
 // MainActivity exposes Android's native SpeechRecognizer as `window.AndroidSpeech`;
 // this adapter presents it as a standard `SpeechRecognition` so the Recite page works unchanged.
-type Bridge = { available(): boolean; start(lang: string): void; stop(): void };
+type Bridge = { available(): boolean; start(lang: string): void; stop(): void; setHints?(json: string): void };
 type Alt = { transcript: string; confidence?: number };
 type Result = { isFinal: boolean; length: number; 0: Alt };
 
@@ -18,6 +18,7 @@ export function installAndroidSpeech() {
     lang = "ar-SA";
     continuous = false;
     interimResults = false;
+    hints: string[] = [];
     onresult: ((e: { resultIndex: number; results: Result[] }) => void) | null = null;
     onerror: ((e: { error: string }) => void) | null = null;
     onend: (() => void) | null = null;
@@ -28,6 +29,8 @@ export function installAndroidSpeech() {
       if (active && active !== this) active.finish();
       active = this;
       this.ended = false;
+      // Older app builds have no setHints; the recognizer then simply runs without hints.
+      try { bridge!.setHints?.(JSON.stringify(this.hints)); } catch { /* optional */ }
       bridge!.start(this.lang);
     }
     stop() {
