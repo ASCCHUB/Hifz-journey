@@ -18,7 +18,8 @@ const stable = (x: unknown) => JSON.stringify(x);
 function pick<T>(a: T, b: T, key: (x: T) => number[]): T {
   const ka = key(a), kb = key(b);
   for (let i = 0; i < Math.max(ka.length, kb.length); i++) {
-    const d = (ka[i] | 0) - (kb[i] | 0);
+    // Plain numbers, not `| 0`: that cuts millisecond timestamps to 32 bits and can order them backwards.
+    const d = (Number(ka[i]) || 0) - (Number(kb[i]) || 0);
     if (d) return d > 0 ? a : b;
   }
   return stable(a) >= stable(b) ? a : b;

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkLocalAsr, browserSpeechAvailable, createSession, type AsrErrorCode, type AsrSession, type EngineKind, type FinalSegment } from "@/lib/quranAsr";
-import { feedbackIsVisible, feedbackLabel, recognitionEngineLabel, reviewMushafRecitation, type MushafMode, type MushafReview } from "@/lib/mushafRecitation";
+import { feedbackIsVisible, feedbackLabel, mushafHints, recognitionEngineLabel, reviewMushafRecitation, type MushafMode, type MushafReview } from "@/lib/mushafRecitation";
 import { installAndroidSpeech } from "@/lib/androidSpeech";
 import { ref } from "@/lib/quran";
 
@@ -66,7 +66,7 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
       onFinal: (segment) => { if (generation.current !== runId) return; parts = [...parts.filter((x) => x.id !== segment.id), segment]; finalSegments.current = parts; if (alive.current) setSegments(parts); },
       onError: (code) => { if (alive.current && generation.current === runId) { setError(errorText[code]); const failed = session.current; session.current = null; void failed?.stop(); setStatus((x) => x === "starting" || x === "recording" ? "idle" : x); } },
       onLevel: () => {},
-    }, { keepAudio: false });
+    }, { keepAudio: false, hints: engine === "browser" ? mushafHints(items) : undefined });
     session.current = s;
     try {
       await s.start();
@@ -94,7 +94,7 @@ export default function MushafRecitation({ items, page, mode, directStart = fals
     if (cancel) { setSegments([]); setReview(null); setStatus("idle"); setElapsed(0); elapsedRef.current = 0; return; }
     if (startAt.current) { elapsedRef.current += Math.floor((Date.now() - startAt.current) / 1000); startAt.current = 0; }
     setElapsed(elapsedRef.current);
-    const result = reviewMushafRecitation(items, finalSegments.current);
+    const result = reviewMushafRecitation(items, finalSegments.current, engine);
     setReview(result); setStatus("review"); onHelp?.(); // advisory feedback is available; Recall/Revise records it as help
   };
 
