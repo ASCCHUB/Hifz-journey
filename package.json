@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-transformers.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-transformers.mjs",
     "build": "next build",
     "build:android": "powershell -ExecutionPolicy Bypass -File ./scripts/build-android.ps1",
     "start": "next start",
@@ -18,6 +20,7 @@
     "test:journey": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-isolation=none --test-name-pattern=Journey scripts/test-hifz.mjs",
     "test:refpdf-learn": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-isolation=none scripts/test-refpdf-learn.mjs",
     "test:mushaf-recitation": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-isolation=none scripts/test-mushaf-recitation.mjs",
+    "test:device-model": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --test --test-isolation=none scripts/test-device-quran-model.mjs",
     "test:android-mushaf-ux": "node scripts/test-android-mushaf-ux.mjs",
     "test:local-time": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --test --test-isolation=none scripts/test-local-time.mjs",
     "test:four-android-fixes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --test --test-isolation=none scripts/test-four-android-fixes.mjs",
@@ -27,6 +30,7 @@
     "test:ayah-chain": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --test --test-isolation=none scripts/test-ayah-chain.mjs scripts/test-ayah-chain-integration.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@supabase/supabase-js": "^2.45.0",
     "adhan": "^4.4.3",
     "next": "^14.2.15",

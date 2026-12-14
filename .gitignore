@@ -62,3 +62,6 @@ apk-out/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Copied from node_modules at build time (scripts/copy-transformers.mjs)
+/public/vendor/

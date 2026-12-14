@@ -1,10 +1,11 @@
 "use client";
 // Speech engines for live recitation, behind one interface:
 //  - "local":   microphone audio -> the Quran speech server (tarteel-ai/whisper-base-ar-quran) on this computer.
+//  - "device":  the same Quran model (ONNX), run on this phone or computer itself; downloaded once, then offline.
 //  - "browser": the browser's / Android's generic Arabic speech recognition (fallback; not Quran-trained).
 // Recognition output is only ever compared with the Quran text; it never modifies it.
 
-export type EngineKind = "local" | "browser";
+export type EngineKind = "local" | "device" | "browser";
 export type FinalSegment = { id: number; text: string; confidence?: number; ms?: number; seconds?: number };
 export type AsrErrorCode = "not-allowed" | "audio-capture" | "network" | "unsupported" | "other";
 export type AsrCallbacks = {
@@ -65,6 +66,10 @@ const MAX_SEGMENT_S = 12;         // longer pieces measurably made the model loo
 const FORCED_SEARCH_FRAMES = 200; // look back 4 s for the quietest point when a cut must be forced
 const CUT_SILENCE_MS = 450;
 const INTERIM_EVERY_MS = 1800;
+const DEVICE_INTERIM_EVERY_MS = 3500; // on-device recognition competes with the phone's CPU: provisional text less often
+
+type Transcript = { text: string; confidence?: number; ms?: number; seconds?: number };
+type Transcriber = (pcm: Int16Array) => Promise<Transcript>;
 
 function toInt16(chunks: Float32Array[], length: number): Int16Array {
   const out = new Int16Array(length); let o = 0;
@@ -83,7 +88,6 @@ function downsample(x: Float32Array, from: number): Float32Array {
 }
 
 class LocalModelSession implements AsrSession {
-  readonly kind = "local" as const;
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private node: ScriptProcessorNode | null = null;
@@ -105,7 +109,8 @@ class LocalModelSession implements AsrSession {
   private lastLevel = 0;
   private audio = new Map<number, Int16Array>();
 
-  constructor(private url: string, private cb: AsrCallbacks, private keepAudio: boolean) {}
+  constructor(readonly kind: "local" | "device", private transcribe: Transcriber, private cb: AsrCallbacks, private keepAudio: boolean) {}
+  private get interimEvery() { return this.kind === "device" ? DEVICE_INTERIM_EVERY_MS : INTERIM_EVERY_MS; }
 
   async start() {
     try {
@@ -149,7 +154,7 @@ class LocalModelSession implements AsrSession {
       for (let f = Math.max(1, nf - FORCED_SEARCH_FRAMES); f < nf - 15; f++) { const v = (this.frames[f - 1] + this.frames[f] + (this.frames[f + 1] | 0)) / 3; if (v < min) { min = v; best = f; } }
       this.cut(best);
     } else if (seconds >= MIN_SEGMENT_S && this.voicedMs < 200) this.dropAll(); // only silence so far
-    else if (!this.inflight && !this.queue.length && this.voicedMs >= 800 && seconds >= 1.5 && now - this.lastInterim > INTERIM_EVERY_MS) this.interim();
+    else if (!this.inflight && !this.queue.length && this.voicedMs >= 800 && seconds >= 1.5 && now - this.lastInterim > this.interimEvery) this.interim();
   }
 
   private dropAll() { this.length = 0; this.frames = []; this.loud = []; this.voicedMs = 0; this.silentMs = 0; }
@@ -173,11 +178,7 @@ class LocalModelSession implements AsrSession {
     void this.pump();
   }
 
-  private async post(pcm: Int16Array): Promise<{ text: string; confidence?: number; ms?: number; seconds?: number }> {
-    const r = await fetch(`${this.url.replace(/\/$/, "")}/transcribe`, { method: "POST", body: pcm.buffer as ArrayBuffer, headers: { "Content-Type": "application/octet-stream" }, signal: timeout(45000) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.json();
-  }
+  private post(pcm: Int16Array): Promise<Transcript> { return this.transcribe(pcm); }
 
   private report() { this.cb.onQueue?.(this.queue.length + (this.inflight ? 1 : 0), this.failed.length); }
 
@@ -194,7 +195,9 @@ class LocalModelSession implements AsrSession {
       // Keep the audio so nothing is lost; stop listening until the server is back.
       this.failed.push(next, ...this.queue); this.queue = [];
       this.active = false;
-      this.cb.onError("network", "The Quran speech server did not respond. Your recitation audio is kept in memory — start the server, then press Retry recognition.");
+      this.cb.onError("network", this.kind === "device"
+        ? "The Quran model on this device could not process the audio. Your recitation audio is kept in memory — press Retry recognition."
+        : "The Quran speech server did not respond. Your recitation audio is kept in memory — start the server, then press Retry recognition.");
     } finally {
       this.inflight = false; this.report();
       if (this.queue.length) void this.pump();
@@ -302,8 +305,18 @@ class BrowserSpeechSession implements AsrSession {
   audioFor() { return undefined; }
 }
 
-export function createSession(kind: EngineKind, cb: AsrCallbacks, opts: { keepAudio: boolean; url?: string; hints?: string[] }): AsrSession {
-  return kind === "local" ? new LocalModelSession(opts.url || getAsrUrl(), cb, opts.keepAudio) : new BrowserSpeechSession(cb, opts.hints);
+function serverTranscriber(url: string): Transcriber {
+  return async (pcm) => {
+    const r = await fetch(`${url.replace(/\/$/, "")}/transcribe`, { method: "POST", body: pcm.buffer as ArrayBuffer, headers: { "Content-Type": "application/octet-stream" }, signal: timeout(45000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  };
+}
+
+export function createSession(kind: EngineKind, cb: AsrCallbacks, opts: { keepAudio: boolean; url?: string; hints?: string[]; transcribe?: Transcriber }): AsrSession {
+  if (kind === "local") return new LocalModelSession("local", opts.transcribe || serverTranscriber(opts.url || getAsrUrl()), cb, opts.keepAudio);
+  if (kind === "device") return new LocalModelSession("device", opts.transcribe || ((pcm) => import("./deviceQuranModel").then((m) => m.transcribeOnDevice(pcm))), cb, opts.keepAudio);
+  return new BrowserSpeechSession(cb, opts.hints);
 }
 
 /** Play back a kept PCM16 segment (memory only). */

@@ -64,6 +64,8 @@ jobs:
         run: npm run test:refpdf-learn
       - name: "Test: mushaf recitation"
         run: npm run test:mushaf-recitation
+      - name: "Test: Quran model on the device"
+        run: npm run test:device-model
       - name: "Test: local time"
         run: npm run test:local-time
       - name: "Test: four Android fixes"

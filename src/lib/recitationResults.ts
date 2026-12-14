@@ -33,7 +33,7 @@ export function assessAyahs(exp: ExpWord[], al: Alignment, verdicts: Record<numb
 
 export function saveRecitation(d: AppState, args: {
   exp: ExpWord[]; al: Alignment; verdicts: Record<number, Verdict>; summary: Summary; heardText: (expIndex: number) => string | undefined;
-  title: string; engine: "local" | "browser"; secs: number; items: [number, number][];
+  title: string; engine: "local" | "device" | "browser"; secs: number; items: [number, number][];
 }) {
   const { exp, al, verdicts, summary, title, engine, secs, items } = args;
   const ayahs = assessAyahs(exp, al, verdicts);

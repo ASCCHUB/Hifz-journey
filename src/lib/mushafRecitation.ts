@@ -32,5 +32,5 @@ export function feedbackLabel(status: ExpStatus): string {
 }
 
 export function recognitionEngineLabel(engine: EngineKind): string {
-  return engine === "local" ? "Local Quran speech model" : "Browser or phone Arabic speech recognition";
+  return engine === "local" ? "Local Quran speech model" : engine === "device" ? "Quran model on this device" : "Browser or phone Arabic speech recognition";
 }
