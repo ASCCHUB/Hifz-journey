@@ -616,3 +616,12 @@ html.guided-mushaf-lesson .mushaf-lesson-panel.mushaf-lesson-compact[data-compac
   .mpage.mushaf-printed-page .mline,
   .mpage.mushaf-printed-page .mline.c { gap: .16em; line-height: 2.13; }
 }
+
+/* Recitation: choice between the on-device Quran model and the phone's speech recognition. */
+.recite-engine-choice { display: grid; gap: .5rem; border: 0; padding: 0; margin: 0; }
+.recite-engine-option { display: flex; align-items: flex-start; gap: .6rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: .9rem; cursor: pointer; line-height: 1.35; }
+.recite-engine-option input { margin-top: .2rem; accent-color: var(--accent); }
+.recite-engine-option.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
+.recite-engine-option .pill { min-height: 0; font-size: .68rem; padding: .05rem .45rem; vertical-align: middle; }
+.recite-model-progress { height: .5rem; border-radius: 999px; background: var(--line); overflow: hidden; }
+.recite-model-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .3s ease; }
