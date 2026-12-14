@@ -434,14 +434,17 @@ function MushafView({ reciteLanding = false }: { reciteLanding?: boolean }) {
       {similarOnPage > 0 && <p className="text-xs text-muted">{similarOnPage} Ayah{similarOnPage === 1 ? "" : "s"} on this page {similarOnPage === 1 ? "has" : "have"} listed similar Ayahs. In Recall, use the Similar Ayahs button; in Read, tap an Ayah.</p>}
       {recall && <section className={`card flex flex-col gap-2 ${saved === null ? "mushaf-recall-dock" : ""}`} aria-label="Recall this page" aria-live="polite">
         {saved === null ? <>
-          <div className="flex flex-wrap items-center justify-between gap-2"><b>Recite page {pg} from memory</b><span className="text-sm text-muted">{rated} of {ayahs.length} rated</span><div className="flex flex-wrap gap-1"><button type="button" className="btn btn-sm" aria-expanded={recallExtras} onClick={() => setRecallExtras((v) => !v)}><ControlIcon name={recallExtras ? "chevron-up" : "chevron-down"} /> {recallExtras ? "Less" : "More"}</button></div></div>
+          <div className="recall-dock-head flex items-center justify-between gap-2"><b className="text-sm">Recite page {pg} from memory</b><span className="recall-dock-count text-xs text-muted">{rated} of {ayahs.length} rated</span><button type="button" className="btn btn-sm" aria-expanded={recallExtras} onClick={() => setRecallExtras((v) => !v)}><ControlIcon name={recallExtras ? "chevron-up" : "chevron-down"} /> {recallExtras ? "Less" : "More"}</button></div>
+          <div className="recall-progress" role="progressbar" aria-label="Ayahs rated on this page" aria-valuemin={0} aria-valuemax={ayahs.length} aria-valuenow={rated}><span style={{ width: `${ayahs.length ? Math.round((rated / ayahs.length) * 100) : 0}%` }} /></div>
           {cur && <>
-            <p className="text-xs text-muted">Now: <b>{sname(cur[0])} {cur[1]}</b> · {rated}/{ayahs.length}</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="recall-dock-now flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-muted">Now: <b>{sname(cur[0])} {cur[1]}</b>.</p>
+              <div className="flex flex-wrap gap-2">
               {recallExtras && <button className="btn btn-sm" onClick={hint}>Hint (next word)</button>}
               <button className="btn btn-sm" onClick={peekAyah} disabled={!!checked[curK]}><ControlIcon name="eye" /> Reveal</button>
               {/* Opening Similar Ayahs shows the Ayah's text, so it counts as help, like a hint. */}
               {recallExtras && <SimilarButton s={cur[0]} a={cur[1]} onOpen={() => { setHelp((h) => ({ ...h, [curK]: true })); setSimilarOf(cur); }} />}
+              </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <button className="btn-primary" onClick={() => rate("ok")}>{MARK_LABEL.ok}</button>
@@ -457,6 +460,7 @@ function MushafView({ reciteLanding = false }: { reciteLanding?: boolean }) {
           <div className="flex flex-wrap gap-2">
             {weakAyahs.length > 0 && <button className="btn-primary" onClick={() => setWeakRun(weakAyahs)}>Practise weak ayahs</button>}
             <button className="btn" onClick={resetRecall}>Recall again</button>
+            {pg < 604 && <button className={weakAyahs.length > 0 ? "btn" : "btn-primary"} onClick={() => go(pg + 1, false, "recall")}>Recall page {pg + 1}</button>}
           </div>
         </>}
       </section>}

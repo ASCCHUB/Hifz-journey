@@ -634,3 +634,10 @@ html.has-dock-space:not(.guided-mushaf-lesson):not(.reader-focus) main {
 html.has-dock-space:not(.guided-mushaf-lesson):not(.reader-focus) {
   scroll-padding-bottom: calc(var(--dock-space, 0px) + .75rem);
 }
+
+/* Recall dock: one compact header, a slim progress bar, and the current Ayah beside its Reveal button. */
+.mushaf-recall-dock .recall-dock-head b { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mushaf-recall-dock .recall-dock-count { flex: none; }
+.recall-progress { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.recall-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s ease; }
+@media (prefers-reduced-motion: reduce) { .recall-progress > span { transition: none; } }

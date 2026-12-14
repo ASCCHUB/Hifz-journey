@@ -33,3 +33,15 @@ test("Mushaf Read, Learn and Recall reserve scroll room under their fixed dock",
   // The rule must come after the lesson-focus padding it overrides.
   assert.ok(css.lastIndexOf("html.has-dock-space") > css.indexOf("html.lesson-focus main"));
 });
+
+test("Recall dock is compact and leads on to the next page once saved", async () => {
+  const ui = await read("src/components/MushafReader.tsx");
+  // One header row with the count, a slim progress bar, the current Ayah beside Reveal.
+  assert.match(ui, /recall-dock-head[^\n]*\{rated\} of \{ayahs\.length\} rated/);
+  assert.match(ui, /className="recall-progress" role="progressbar"[^\n]*aria-valuenow=\{rated\}/);
+  assert.match(ui, /Now: <b>\{sname\(cur\[0\]\)\} \{cur\[1\]\}<\/b>\./);
+  // After saving, the next page opens straight into Recall (never past page 604).
+  assert.match(ui, /\{pg < 604 && <button[^\n]*go\(pg \+ 1, false, "recall"\)\}>Recall page \{pg \+ 1\}<\/button>\}/);
+  const css = await read("src/app/globals.css");
+  assert.match(css, /\.recall-progress > span \{[^}]*background: var\(--accent\)/);
+});
